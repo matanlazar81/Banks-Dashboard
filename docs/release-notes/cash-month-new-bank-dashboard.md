@@ -19,11 +19,23 @@ budget has no cash month.
   override as the change it made. The total over the months is the same on both bases.
 - The New Bank Dashboard's December closing equals the nightly figure unless an offset crosses the year
   end.
-- `payload.adjustments` says which month the page uses (`cash`) and lists the adjustments that moved
-  (account, P&L month, cash month, amount).
+- An adjustment of this year whose cash moves next year is added to that month of next year; the
+  roll-forward carries no adjustments otherwise. The breakdown shows it as its own row.
+- `payload.adjustments` says which month the page uses (`cash`) and lists this year's adjustments that
+  moved (account, P&L month, cash month, amount).
 - Each page's footnote says which month it uses.
 
-In 2026 one LSports adjustment, 574,000 EUR, has a different cash month.
+## The one 2026 case
+
+One LSports adjustment has a different cash month: an increment of 574,000 EUR on 745001, P&L month
+December 2026, cash month January 2027 (checked on the server on 2 December 2026). On the New Bank
+Dashboard:
+
+- December 2026 vendors are 574,000 EUR lower, so the December 2026 closing is 574,000 EUR above the
+  nightly net-cash figure and the Bank Dashboard, which keep it in December.
+- January 2027 vendors are 574,000 EUR higher.
+- December 2027 vendors, which mirror December 2026, no longer repeat it. The 2027 closing is
+  therefore 574,000 EUR higher than before: the increment now counts once, in January 2027.
 
 ## Code
 
@@ -31,8 +43,10 @@ In 2026 one LSports adjustment, 574,000 EUR, has a different cash month.
 - `scripts/net-cash-forecast-compute.cjs`: the two override merges moved into `applyBudgetOverrides()`
   (unchanged, P&L month); `toCashMonths()` builds the cash-month copy; `gatherInputs()` returns it as
   `cashMonth` beside the unchanged `inputs`.
-- `server/projection-inputs.cjs` passes `cashMonth` through; `server/cash-projection.cjs` uses it.
-  `SCHEMA_VERSION` 5, so the old cache is recomputed.
+- `server/projection-inputs.cjs` passes `cashMonth` through; `server/cash-projection.cjs` uses it and
+  adds next year's share (`addCashMovesToNextYear()`). `SCHEMA_VERSION` 5, so the old cache is
+  recomputed.
+- `server/cash-projection-breakdown.cjs`: a next-year vendors month shows the adjustment paid in it.
 - Tests: `scripts/test-cash-projection.cjs` (the merge, the copy, the page), `scripts/test-pnl-projection.cjs`
   (the P&L Projection ignores it).
 

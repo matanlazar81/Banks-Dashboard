@@ -96,6 +96,37 @@ function lastDayOfPreviousMonth(now) {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 
+// Budget-sheet adjustments of this year whose cash moves next year (a December adjustment with a
+// one-month cash-flow offset, say). The roll-forward mirrors this year's months and carries no
+// adjustments, so without this the amount would drop out of both years. Vendors go through the
+// month's budget total; salary as an increment (lastActual mode) and on the budget (its fallback).
+// `cashMovesIn` records what was added per month, for the breakdown. moves: toCashMonths() moves.
+function addCashMovesToNextYear(inputsT, moves, T) {
+  const into = (moves || []).filter((m) => m && String(m.to).startsWith(`${T}-`) && Number(m.eur));
+  if (!into.length) return inputsT;
+  const totalByMonth = { ...((inputsT.sfBudget && inputsT.sfBudget.totalByMonth) || {}) };
+  const sfSalaryBudget = { ...(inputsT.sfSalaryBudget || {}) };
+  const sfSalaryOverrides = [...(inputsT.sfSalaryOverrides || [])];
+  const cashMovesIn = {};
+  for (const m of into) {
+    const k = m.to;
+    const eur = Number(m.eur);
+    const at = cashMovesIn[k] || (cashMovesIn[k] = { vendors: 0, salary: 0 });
+    if (m.kind === 'salary') {
+      sfSalaryOverrides.push({ account: m.account, mode: 'Increment', amountEUR: eur, mKey: k, month: m.from, cashMonth: k });
+      const cur = sfSalaryBudget[k] || { eur: 0, ils: 0 };
+      const rate = cur.eur > 0 && cur.ils > 0 ? cur.ils / cur.eur : 0;
+      sfSalaryBudget[k] = { ...cur, eur: (Number(cur.eur) || 0) + eur, ...(rate ? { ils: Math.round(cur.ils + eur * rate) } : {}) };
+      at.salary += eur;
+    } else {
+      const cur = totalByMonth[k] || { eur: 0, ils: 0 };
+      totalByMonth[k] = { ...cur, eur: (Number(cur.eur) || 0) + eur };
+      at.vendors += eur;
+    }
+  }
+  return { ...inputsT, sfBudget: { ...(inputsT.sfBudget || {}), totalByMonth }, sfSalaryBudget, sfSalaryOverrides, cashMovesIn };
+}
+
 /**
  * Compute the full payload. opts:
  *   now, getNsClient(sub), getSfClient(), queueNsCall(fn)  — required in practice
@@ -126,9 +157,11 @@ async function computeCashProjection(opts) {
   });
   const { meta, extras, scenario, failures } = shared;
   // A cash view: the budget sheet's adjustments sit in the month their cash moves. Only the three
-  // override-merged inputs differ from the P&L Projection's.
+  // override-merged inputs differ from the P&L Projection's. The moves that count are this year's
+  // adjustments (next year's are not projected on either basis).
   const cashMonth = shared.cashMonth || null;
   const inputs = cashMonth ? { ...shared.inputs, ...cashMonth.inputs } : shared.inputs;
+  const cashMoves = ((cashMonth && cashMonth.moves) || []).filter((m) => String(m.from).startsWith(`${Y}-`));
 
   // Without any opening anchor the whole table would start from 0 — report instead of showing it.
   if (!inputs.yearStartBalance && !inputs.book) {
@@ -174,10 +207,10 @@ async function computeCashProjection(opts) {
       revenueMethodology: 'pipeline',
       salaryProjectionMode: 'lastActual',
     };
-    const inputsT = rf.buildNextYearInputs({
+    const inputsT = addCashMovesToNextYear(rf.buildNextYearInputs({
       sourceYear: Y, targetYear: T, srcInputs: inputsY, srcRows: rowsY, snapshot, salaryBasis,
       knobs: knobsT, now, ilsRevalRate: cmp.ILS_REVAL_RATE,
-    });
+    }), cashMoves, T);
     const rowsT = computeCashflowForecast(inputsT);
     if (variant === 'plan') {
       targetsBase = cashTargetsBase(targets, { Y, T, rowsT, inputsT, sfBudgetByMonth: (inputs.sfBudget || {}).byMonth });
@@ -249,7 +282,7 @@ async function computeCashProjection(opts) {
     // Which month the budget sheet's adjustments sit in, and those whose cash month differs.
     adjustments: {
       month: cashMonth ? 'cash' : 'pnl',
-      moved: ((cashMonth && cashMonth.moves) || []).map((m) => ({ account: m.account, from: m.from, to: m.to, eur: cents(m.eur) })),
+      moved: cashMoves.map((m) => ({ account: m.account, from: m.from, to: m.to, eur: cents(m.eur) })),
     },
     variants,
     targetsBase,

@@ -958,6 +958,36 @@ async function testCashMonth() {
   check(adj.month === 'cash' && adj.moved.length === 1 && adj.moved[0].from === mk(Y, 11) && adj.moved[0].to === mk(Y, 12)
     && pnlRun.payload.adjustments.month === 'pnl' && pnlRun.payload.adjustments.moved.length === 0,
     'payload: which month the adjustments sit in, and the moved ones');
+
+  // This year's adjustment paid next year (the real 2026 case: a December increment, cash in January).
+  // The roll-forward mirrors this year and carries no adjustments, so the page adds it to January.
+  const g2 = syntheticGather();
+  const outOfDec = clone(g2.inputs.sfBudget);
+  outOfDec.byMonth[mk(Y, 12)].Cloud -= 574_000; outOfDec.totalByMonth[mk(Y, 12)].eur -= 574_000;
+  const crossing = { ...g2, cashMonth: { inputs: { sfBudget: outOfDec }, moves: [
+    { kind: 'category', account: '745001', mode: 'Increment', from: mk(Y, 12), to: mk(T, 1), eur: 574_000 },
+    { kind: 'category', account: '640001', mode: 'Increment', from: mk(T, 3), to: mk(T, 4), eur: 90_000 },
+  ] } };
+  const xRun = await runProjection({ gather: crossing });
+  const xY = xRun.raw.base.rows[Y];
+  const xT = xRun.raw.base.rows[T];
+  const pT = pnlRun.raw.base.rows[T];
+  check(xY[11].vendors === pB[11].vendors - 574_000 && xT[0].vendors === pT[0].vendors + 574_000,
+    'New Bank Dashboard: a December adjustment paid in January leaves December and lands in January next year');
+  check(xT[11].vendors === pT[11].vendors - 574_000 && xT.slice(1, 11).every((r, i) => r.vendors === pT[i + 1].vendors),
+    'New Bank Dashboard: next December mirrors this December without it; next year\'s own adjustments stay out, as before');
+  check(xRun.payload.adjustments.moved.length === 1 && xRun.payload.adjustments.moved[0].to === mk(T, 1),
+    'payload: lists this year\'s moved adjustments only');
+  const bd = require(path.join(ROOT, 'server', 'cash-projection-breakdown.cjs'));
+  const entry = cp.makeEntry(xRun.payload, NOW.getTime(), xRun.details);
+  for (const ccy of ['eur', 'ils']) {
+    const jan = await quiet(() => bd.buildBreakdown({ entry, line: 'vendors', period: mk(T, 1), variant: 'base', ccy, sfx: fakeSfx() }));
+    const row = jan && jan.ok && jan.sections[0].rows.find((r) => r.key === 'cash-month');
+    const cell = xRun.payload.variants.base.years[1].rows[0][ccy].vendors;
+    check(row && (ccy === 'ils' || row.amount === 574_000) && near(jan.cell, cell, 0.01) && near(jan.sections[0].total, jan.cell, 0.02),
+      `breakdown (${ccy}): January next year shows the adjustment paid that month and adds up to the cell`,
+      jan && jan.ok ? `${jan.sections[0].total} vs ${jan.cell}` : 'no breakdown');
+  }
 }
 
 async function writeFixture(payload) {
