@@ -63,8 +63,8 @@ async function populateBudgetTargets({ subsidiary, years, env, log = console.log
       ROUND(SUM(b.AMOUNT_ILS_CC), 2)                             AS MONTH_AMOUNT_ILS,
       b.SUBSIDIARY_ID                                            AS SUBSIDIARY_ID
     FROM ${T_FCT_BUDGET} b
-    JOIN      ${T_DIM_GL_ACCOUNT}  g ON b.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID
-    LEFT JOIN ${T_DIM_DEPARTMENT}  d ON b.DEPARTMENT_ID = d.DEPARTMENT_ID
+    JOIN      ${T_DIM_GL_ACCOUNT}  g ON b.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID AND g.SUBSIDIARY_ID = b.SUBSIDIARY_ID
+    LEFT JOIN ${T_DIM_DEPARTMENT}  d ON b.DEPARTMENT_ID = d.DEPARTMENT_ID AND d.SUBSIDIARY_ID = b.SUBSIDIARY_ID
     WHERE b.SUBSIDIARY_ID = ${subsidiary}
       AND b.BUDGET_MONTH_DATE >= '${yearStart}-01-01'
       AND b.BUDGET_MONTH_DATE <= '${yearEnd}-12-31'

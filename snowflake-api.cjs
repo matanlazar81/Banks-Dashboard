@@ -38,6 +38,11 @@ const T_FCT_MRR_Q_SNAPSHOT = `${CH}.FCT_MRR_Q_SNAPSHOT__FINANCE`;
 const T_DIM_EMPLOYEE = `${CH}.DIM_EMPLOYEE__FINANCE`;
 const T_FCT_HEADCOUNT_EVENT = `${CH}.FCT_HEADCOUNT_EVENT__FINANCE`;
 const T_DIM_CUSTOMER = `${CH}.DIM_CUSTOMER__FINANCE`;
+
+// The companies in the finance hub's views, by SUBSIDIARY_ID (Dudu, December 2026). Every fact and
+// dimension carries SUBSIDIARY_ID; DIM_GL_ACCOUNT__FINANCE has one row per account per company, so a
+// join to it, or to DIM_DEPARTMENT__FINANCE, must match SUBSIDIARY_ID as well as the id.
+const SUBSIDIARY_OF_COMPANY = { lsports: 3, bringits: 7 };
 function pipelineStageWeight(stage) {
   const s = String(stage || '');
   for (const w of PIPELINE_STAGE_WEIGHTS) if (w.match.test(s)) return w.weight;
@@ -267,7 +272,7 @@ function createSnowflakeClient(env) {
              ROUND(SUM(b.AMOUNT_EUR_CC)) AS BUDGET_EUR,
              ROUND(SUM(b.AMOUNT_ILS_CC)) AS BUDGET_ILS
       FROM ${T_FCT_BUDGET} b
-      JOIN ${T_DIM_GL_ACCOUNT} g ON b.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID
+      JOIN ${T_DIM_GL_ACCOUNT} g ON b.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID AND g.SUBSIDIARY_ID = b.SUBSIDIARY_ID
       WHERE b.SUBSIDIARY_ID = 3
         AND g.GL_ACCOUNT_TYPE = 'Expense'
         AND g.IS_PAYROLL = FALSE
@@ -299,7 +304,7 @@ function createSnowflakeClient(env) {
              ROUND(SUM(b.AMOUNT_EUR_CC)) AS BUDGET_EUR,
              ROUND(SUM(b.AMOUNT_ILS_CC)) AS BUDGET_ILS
       FROM ${T_FCT_BUDGET} b
-      JOIN ${T_DIM_GL_ACCOUNT} g ON b.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID
+      JOIN ${T_DIM_GL_ACCOUNT} g ON b.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID AND g.SUBSIDIARY_ID = b.SUBSIDIARY_ID
       WHERE b.SUBSIDIARY_ID = 3
         AND g.GL_ACCOUNT_NUMBER LIKE '800%'
         AND b.BUDGET_MONTH_DATE >= '${yr}-01-01'
@@ -404,7 +409,7 @@ function createSnowflakeClient(env) {
              ROUND(SUM(e.AMOUNT_EUR)) AS AMOUNT_EUR,
              ROUND(SUM(e.AMOUNT_ILS)) AS AMOUNT_ILS
       FROM ${T_FCT_EXPENSE} e
-      JOIN ${T_DIM_GL_ACCOUNT} g ON e.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID
+      JOIN ${T_DIM_GL_ACCOUNT} g ON e.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID AND g.SUBSIDIARY_ID = e.SUBSIDIARY_ID
       WHERE e.SUBSIDIARY_ID = 3
         AND e.SOURCE = 'netsuite'
         AND e.CAL_MONTH_START_DATE >= '2025-01-01'
@@ -445,8 +450,8 @@ function createSnowflakeClient(env) {
              ROUND(SUM(e.AMOUNT_EUR)) AS AMOUNT_EUR,
              ROUND(SUM(e.AMOUNT_ILS)) AS AMOUNT_ILS
       FROM ${T_FCT_EXPENSE} e
-      JOIN ${T_DIM_GL_ACCOUNT} g ON e.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID
-      LEFT JOIN ${T_DIM_DEPARTMENT} d ON e.DEPARTMENT_ID = d.DEPARTMENT_ID
+      JOIN ${T_DIM_GL_ACCOUNT} g ON e.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID AND g.SUBSIDIARY_ID = e.SUBSIDIARY_ID
+      LEFT JOIN ${T_DIM_DEPARTMENT} d ON e.DEPARTMENT_ID = d.DEPARTMENT_ID AND d.SUBSIDIARY_ID = e.SUBSIDIARY_ID
       WHERE e.SUBSIDIARY_ID = 3
         AND e.SOURCE = 'netsuite'
         AND g.IS_PAYROLL = FALSE
@@ -480,7 +485,7 @@ function createSnowflakeClient(env) {
              ROUND(SUM(e.AMOUNT_EUR)) AS AMOUNT_EUR,
              ROUND(SUM(e.AMOUNT_ILS)) AS AMOUNT_ILS
       FROM ${T_FCT_EXPENSE} e
-      JOIN ${T_DIM_GL_ACCOUNT} g ON e.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID
+      JOIN ${T_DIM_GL_ACCOUNT} g ON e.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID AND g.SUBSIDIARY_ID = e.SUBSIDIARY_ID
       WHERE e.SUBSIDIARY_ID = 3
         AND e.SOURCE = 'netsuite'
         AND g.IS_PAYROLL = TRUE
@@ -510,8 +515,8 @@ function createSnowflakeClient(env) {
              ROUND(SUM(b.AMOUNT_EUR_CC)) AS BUDGET_EUR,
              ROUND(SUM(b.AMOUNT_ILS_CC)) AS BUDGET_ILS
       FROM ${T_FCT_BUDGET} b
-      JOIN ${T_DIM_GL_ACCOUNT} g ON b.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID
-      LEFT JOIN ${T_DIM_DEPARTMENT} d ON b.DEPARTMENT_ID = d.DEPARTMENT_ID
+      JOIN ${T_DIM_GL_ACCOUNT} g ON b.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID AND g.SUBSIDIARY_ID = b.SUBSIDIARY_ID
+      LEFT JOIN ${T_DIM_DEPARTMENT} d ON b.DEPARTMENT_ID = d.DEPARTMENT_ID AND d.SUBSIDIARY_ID = b.SUBSIDIARY_ID
       WHERE b.SUBSIDIARY_ID = 3
         AND g.GL_ACCOUNT_TYPE = 'Expense'
         AND g.IS_PAYROLL = FALSE
@@ -582,7 +587,7 @@ function createSnowflakeClient(env) {
              ROUND(e.AMOUNT_EUR) AS AMOUNT_EUR,
              e.SOURCE, e.MEMO
       FROM ${T_FCT_EXPENSE} e
-      JOIN ${T_DIM_GL_ACCOUNT} g ON e.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID
+      JOIN ${T_DIM_GL_ACCOUNT} g ON e.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID AND g.SUBSIDIARY_ID = e.SUBSIDIARY_ID
       WHERE e.SOURCE IN ('future_cost_override', 'future_cost_increment')
         AND e.SUBSIDIARY_ID = 3
     `);
@@ -621,8 +626,8 @@ function createSnowflakeClient(env) {
              SUM(e.AMOUNT_EUR) AS EUR,
              SUM(e.AMOUNT_ILS) AS ILS
       FROM ${T_FCT_EXPENSE} e
-      JOIN ${T_DIM_GL_ACCOUNT} g ON e.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID
-      LEFT JOIN ${T_DIM_DEPARTMENT} d ON e.DEPARTMENT_ID = d.DEPARTMENT_ID
+      JOIN ${T_DIM_GL_ACCOUNT} g ON e.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID AND g.SUBSIDIARY_ID = e.SUBSIDIARY_ID
+      LEFT JOIN ${T_DIM_DEPARTMENT} d ON e.DEPARTMENT_ID = d.DEPARTMENT_ID AND d.SUBSIDIARY_ID = e.SUBSIDIARY_ID
       WHERE e.SUBSIDIARY_ID = 3
         AND e.SOURCE IN ('future_cost_override', 'future_cost_increment')
         AND (g.IS_PAYROLL = TRUE OR g.GL_ACCOUNT_NUMBER LIKE '76%')
@@ -663,8 +668,8 @@ function createSnowflakeClient(env) {
              SUM(e.AMOUNT_EUR) AS EUR,
              SUM(e.AMOUNT_ILS) AS ILS
       FROM ${T_FCT_EXPENSE} e
-      JOIN ${T_DIM_GL_ACCOUNT} g ON e.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID
-      LEFT JOIN ${T_DIM_DEPARTMENT} d ON e.DEPARTMENT_ID = d.DEPARTMENT_ID
+      JOIN ${T_DIM_GL_ACCOUNT} g ON e.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID AND g.SUBSIDIARY_ID = e.SUBSIDIARY_ID
+      LEFT JOIN ${T_DIM_DEPARTMENT} d ON e.DEPARTMENT_ID = d.DEPARTMENT_ID AND d.SUBSIDIARY_ID = e.SUBSIDIARY_ID
       WHERE e.SUBSIDIARY_ID = 3
         AND e.SOURCE IN ('Open position', 'Terminated', 'Leave end')
         AND (g.IS_PAYROLL = TRUE OR g.GL_ACCOUNT_NUMBER LIKE '76%')
@@ -693,6 +698,10 @@ function createSnowflakeClient(env) {
   async function fetchHeadcountPlan(fromYear, company) {
     const from = parseInt(fromYear);
     if (!(from >= 2000 && from <= 2100)) throw new Error('fetchHeadcountPlan: invalid year');
+    // The finance hub holds two companies since December 2026, so an opening (no employee, no
+    // company of its own) is placed by the event's SUBSIDIARY_ID; before, every opening counted.
+    const sub = SUBSIDIARY_OF_COMPANY[String(company || '').trim().toLowerCase()];
+    if (!sub) throw new Error(`fetchHeadcountPlan: ${company || 'no company'} is not a finance hub company`);
     console.log(`[Snowflake] Fetching planned headcount events from ${from}...`);
     const rows = await query(`
       SELECT TO_VARCHAR(DATE_TRUNC('month', h.EVENT_MONTH_DATE), 'YYYY-MM') AS M,
@@ -704,7 +713,8 @@ function createSnowflakeClient(env) {
              IFF(h.EMPLOYEE_ID IS NULL, h.POSITION_NAME, NULL) AS POS,
              COUNT(*) AS N
       FROM ${T_FCT_HEADCOUNT_EVENT} h
-      WHERE h.EVENT_MONTH_DATE >= '${from}-01-01'
+      WHERE h.SUBSIDIARY_ID = ${sub}
+        AND h.EVENT_MONTH_DATE >= '${from}-01-01'
         AND (h.EMPLOYEE_ID IS NULL
              OR h.EMPLOYEE_ID IN (SELECT e.EMPLOYEE_ID FROM ${T_DIM_EMPLOYEE} e WHERE e.COMPANY_NAME = ?))
       GROUP BY 1, 2, 3, 4, 5, 6, 7
@@ -731,7 +741,7 @@ function createSnowflakeClient(env) {
              ROUND(SUM(b.AMOUNT_EUR_CC)) AS BUDGET_EUR,
              ROUND(SUM(b.AMOUNT_ILS_CC)) AS BUDGET_ILS
       FROM ${T_FCT_BUDGET} b
-      JOIN ${T_DIM_GL_ACCOUNT} g ON b.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID
+      JOIN ${T_DIM_GL_ACCOUNT} g ON b.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID AND g.SUBSIDIARY_ID = b.SUBSIDIARY_ID
       WHERE b.SUBSIDIARY_ID = 3
         AND g.GL_ACCOUNT_NUMBER LIKE '800%'
         AND b.BUDGET_MONTH_DATE >= '${yr}-01-01'
@@ -767,7 +777,7 @@ function createSnowflakeClient(env) {
              SUM(b.AMOUNT_EUR_CC) AS EUR,
              SUM(b.AMOUNT_ILS_CC) AS ILS
       FROM ${T_FCT_BUDGET} b
-      JOIN ${T_DIM_GL_ACCOUNT} g ON b.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID
+      JOIN ${T_DIM_GL_ACCOUNT} g ON b.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID AND g.SUBSIDIARY_ID = b.SUBSIDIARY_ID
       WHERE b.SUBSIDIARY_ID = 3
         AND (g.GL_ACCOUNT_NUMBER LIKE '7805%' OR g.GL_ACCOUNT_NUMBER LIKE '9%' OR g.GL_ACCOUNT_NUMBER = '780030')
         AND b.BUDGET_MONTH_DATE >= '${y0}-01-01'
@@ -792,7 +802,7 @@ function createSnowflakeClient(env) {
              ROUND(SUM(b.AMOUNT_EUR_CC)) AS BUDGET_EUR,
              ROUND(SUM(b.AMOUNT_ILS_CC)) AS BUDGET_ILS
       FROM ${T_FCT_BUDGET} b
-      JOIN ${T_DIM_GL_ACCOUNT} g ON b.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID
+      JOIN ${T_DIM_GL_ACCOUNT} g ON b.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID AND g.SUBSIDIARY_ID = b.SUBSIDIARY_ID
       WHERE b.SUBSIDIARY_ID = 3
         AND g.IS_PAYROLL = TRUE
         AND b.BUDGET_MONTH_DATE >= '${yr}-01-01'
@@ -823,7 +833,7 @@ function createSnowflakeClient(env) {
              ROUND(SUM(b.AMOUNT_EUR_CC)) AS BUDGET_EUR,
              ROUND(SUM(b.AMOUNT_ILS_CC)) AS BUDGET_ILS
       FROM ${T_FCT_BUDGET} b
-      JOIN ${T_DIM_GL_ACCOUNT} g ON b.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID
+      JOIN ${T_DIM_GL_ACCOUNT} g ON b.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID AND g.SUBSIDIARY_ID = b.SUBSIDIARY_ID
       WHERE b.SUBSIDIARY_ID = 3
         AND g.GL_ACCOUNT_TYPE = 'Income'
         AND b.BUDGET_MONTH_DATE >= '${yr}-01-01'
@@ -854,8 +864,8 @@ function createSnowflakeClient(env) {
              ROUND(SUM(b.AMOUNT_EUR_CC)) AS BUDGET_EUR,
              ROUND(SUM(b.AMOUNT_ILS_CC)) AS BUDGET_ILS
       FROM ${T_FCT_BUDGET} b
-      JOIN ${T_DIM_GL_ACCOUNT} g ON b.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID
-      LEFT JOIN ${T_DIM_DEPARTMENT} d ON b.DEPARTMENT_ID = d.DEPARTMENT_ID
+      JOIN ${T_DIM_GL_ACCOUNT} g ON b.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID AND g.SUBSIDIARY_ID = b.SUBSIDIARY_ID
+      LEFT JOIN ${T_DIM_DEPARTMENT} d ON b.DEPARTMENT_ID = d.DEPARTMENT_ID AND d.SUBSIDIARY_ID = b.SUBSIDIARY_ID
       WHERE b.SUBSIDIARY_ID = 3
         AND g.IS_PAYROLL = TRUE
         AND b.BUDGET_MONTH_DATE = TO_DATE('${startDate}')
@@ -877,19 +887,21 @@ function createSnowflakeClient(env) {
 
   // ── Headcount by department (for salary dept adjustment with +/- controls) ──
   // Maps sub-groups (e.g., Technology, R&D, SUPPORT) to Bob's parent departments
-  // (e.g., Playmakers, Go To Market) via DIM_DEPARTMENT.GROUP_NAME → DEPARTMENT_NAME
+  // (e.g., Playmakers, Go To Market) via DIM_DEPARTMENT.GROUP_NAME → DEPARTMENT_NAME.
+  // A person's group is EXPENSE_GROUP, the one NetSuite costs them under: it differs from HiBob's
+  // EMPLOYEE_GROUP for management and product people. Anyone with no department stays, as Unassigned.
   async function fetchHeadcountByDepartment() {
     console.log('[Snowflake] Fetching headcount by department (mapped via DIM_DEPARTMENT)...');
     const rows = await query(`
-      SELECT d.DEPARTMENT_NAME AS DEPT,
+      SELECT COALESCE(d.DEPARTMENT_NAME, 'Unassigned') AS DEPT,
              COUNT(*) AS HEADCOUNT,
              ROUND(AVG(e.PAYROLL_SALARY_MONTHLY_PAYMENT_AMOUNT)) AS AVG_SALARY_ILS
       FROM ${T_DIM_EMPLOYEE} e
-      JOIN ${T_DIM_DEPARTMENT} d
-        ON e.EMPLOYEE_GROUP = d.GROUP_NAME AND d.SUBSIDIARY_ID = 3 AND d.SRC_IS_ACTIVE = TRUE
+      LEFT JOIN ${T_DIM_DEPARTMENT} d
+        ON LOWER(d.GROUP_NAME) = LOWER(e.EXPENSE_GROUP) AND d.SUBSIDIARY_ID = e.SUBSIDIARY_ID AND d.SRC_IS_ACTIVE = TRUE
       WHERE e.STATUS = 'Active'
-        AND e.COMPANY_NAME = 'LSports'
-      GROUP BY d.DEPARTMENT_NAME
+        AND e.SUBSIDIARY_ID = 3
+      GROUP BY COALESCE(d.DEPARTMENT_NAME, 'Unassigned')
       ORDER BY HEADCOUNT DESC
     `);
     console.log(`[Snowflake] Headcount by dept: ${rows.length} departments`);
@@ -914,7 +926,8 @@ function createSnowflakeClient(env) {
              ROUND(EMPLOYER_COST) AS COST, CURRENCY_CODE,
              EMPLOYEE_ID, OPENING_ID, OPENING_STATUS
       FROM ${T_FCT_HEADCOUNT_EVENT}
-      WHERE EVENT_MONTH_DATE = TO_DATE('${startDate}')
+      WHERE SUBSIDIARY_ID = 3
+        AND EVENT_MONTH_DATE = TO_DATE('${startDate}')
       ORDER BY EVENT_TYPE, EMPLOYER_COST DESC
     `);
 
@@ -926,7 +939,8 @@ function createSnowflakeClient(env) {
              ROUND(SUM(EMPLOYER_COST)) AS TOTAL_COST,
              MAX(CURRENCY_CODE) AS CURRENCY
       FROM ${T_FCT_HEADCOUNT_EVENT}
-      WHERE EVENT_MONTH_DATE >= TO_DATE('${startDate}')
+      WHERE SUBSIDIARY_ID = 3
+        AND EVENT_MONTH_DATE >= TO_DATE('${startDate}')
         AND EVENT_MONTH_DATE <= '${yr}-12-31'
       GROUP BY EVENT_TYPE, EVENT_SUB_TYPE
       ORDER BY EVENT_TYPE, EVENT_SUB_TYPE
@@ -938,7 +952,8 @@ function createSnowflakeClient(env) {
              ROUND(SUM(EMPLOYER_COST)) AS TOTAL_COST,
              MAX(CURRENCY_CODE) AS CURRENCY
       FROM ${T_FCT_HEADCOUNT_EVENT}
-      WHERE EVENT_MONTH_DATE < TO_DATE('${startDate}')
+      WHERE SUBSIDIARY_ID = 3
+        AND EVENT_MONTH_DATE < TO_DATE('${startDate}')
         AND EVENT_MONTH_DATE >= '${yr}-01-01'
         AND OPENING_STATUS = 'Open'
         AND EMPLOYEE_ID IS NULL
@@ -963,7 +978,8 @@ function createSnowflakeClient(env) {
              COUNT(*) AS CNT,
              ROUND(SUM(EMPLOYER_COST)) AS TOTAL_COST
       FROM ${T_FCT_HEADCOUNT_EVENT}
-      WHERE EVENT_MONTH_DATE >= TO_DATE('${yr}-01-01')
+      WHERE SUBSIDIARY_ID = 3
+        AND EVENT_MONTH_DATE >= TO_DATE('${yr}-01-01')
         AND EVENT_MONTH_DATE <= '${yr}-12-31'
       GROUP BY TO_CHAR(EVENT_MONTH_DATE, 'YYYY-MM'), EVENT_TYPE, EVENT_SUB_TYPE
       ORDER BY MONTH, EVENT_TYPE, EVENT_SUB_TYPE
@@ -974,7 +990,8 @@ function createSnowflakeClient(env) {
       SELECT COUNT(*) AS HC,
              ROUND(SUM(PAYROLL_SALARY_MONTHLY_PAYMENT_AMOUNT)) AS BASE_MONTHLY
       FROM ${T_DIM_EMPLOYEE}
-      WHERE IS_ACTIVE_HEADCOUNT_PAYROLL = TRUE
+      WHERE SUBSIDIARY_ID = 3
+        AND IS_ACTIVE_HEADCOUNT_PAYROLL = TRUE
         AND PAYROLL_SALARY_MONTHLY_PAYMENT_AMOUNT > 0
     `);
 
@@ -1031,7 +1048,8 @@ function createSnowflakeClient(env) {
       FROM ${T_FCT_HEADCOUNT_EVENT} h
       LEFT JOIN ${T_DIM_DEPARTMENT} d
         ON h.DEPARTMENT = d.GROUP_NAME AND d.SUBSIDIARY_ID = 3 AND d.SRC_IS_ACTIVE = TRUE
-      WHERE h.EVENT_MONTH_DATE >= TO_DATE('${startMonth}-01')
+      WHERE h.SUBSIDIARY_ID = 3
+        AND h.EVENT_MONTH_DATE >= TO_DATE('${startMonth}-01')
         AND h.EVENT_MONTH_DATE <= '${yr}-12-31'
       GROUP BY TO_CHAR(h.EVENT_MONTH_DATE, 'YYYY-MM'), h.EVENT_TYPE, h.EVENT_SUB_TYPE, COALESCE(d.DEPARTMENT_NAME, h.DEPARTMENT, 'Unassigned')
       ORDER BY MONTH, EVENT_TYPE, EVENT_SUB_TYPE
@@ -1104,7 +1122,8 @@ function createSnowflakeClient(env) {
                  h.OPENING_ID, h.OPENING_STATUS
           FROM ${T_FCT_HEADCOUNT_EVENT} h
           LEFT JOIN ${T_DIM_EMPLOYEE} e ON h.EMPLOYEE_ID = e.EMPLOYEE_ID
-          WHERE h.EVENT_TYPE = '${eventType}'
+          WHERE h.SUBSIDIARY_ID = 3
+            AND h.EVENT_TYPE = '${eventType}'
             AND h.EVENT_SUB_TYPE = '${eventSubType}'
             AND h.EVENT_MONTH_DATE >= TO_DATE('${fromDate}')
             AND h.EVENT_MONTH_DATE <= '${yr}-12-31'
@@ -1125,7 +1144,8 @@ function createSnowflakeClient(env) {
                ROUND(EMPLOYER_COST) AS COST, CURRENCY_CODE,
                OPENING_ID, OPENING_STATUS
         FROM ${T_FCT_HEADCOUNT_EVENT}
-        WHERE EVENT_TYPE = '${eventType}'
+        WHERE SUBSIDIARY_ID = 3
+          AND EVENT_TYPE = '${eventType}'
           AND EVENT_SUB_TYPE = '${eventSubType}'
           AND EVENT_MONTH_DATE >= TO_DATE('${fromDate}')
           AND EVENT_MONTH_DATE <= '${yr}-12-31'
@@ -1811,8 +1831,8 @@ function createSnowflakeClient(env) {
              e.MEMO,
              e.CAL_MONTH_START_DATE AS TRANSACTION_DATE
       FROM ${T_FCT_EXPENSE} e
-      JOIN ${T_DIM_GL_ACCOUNT} g ON e.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID
-      LEFT JOIN ${T_DIM_DEPARTMENT} d ON e.DEPARTMENT_ID = d.DEPARTMENT_ID
+      JOIN ${T_DIM_GL_ACCOUNT} g ON e.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID AND g.SUBSIDIARY_ID = e.SUBSIDIARY_ID
+      LEFT JOIN ${T_DIM_DEPARTMENT} d ON e.DEPARTMENT_ID = d.DEPARTMENT_ID AND d.SUBSIDIARY_ID = e.SUBSIDIARY_ID
       WHERE e.SUBSIDIARY_ID = 3
         AND YEAR(e.CAL_MONTH_START_DATE) = ${yr}
       ORDER BY e.CAL_MONTH_START_DATE, d.DEPARTMENT_NAME, g.GL_ACCOUNT_NUMBER
@@ -1849,8 +1869,8 @@ function createSnowflakeClient(env) {
              ROUND(SUM(e.AMOUNT_EUR)) AS AMOUNT_EUR,
              ROUND(SUM(e.AMOUNT_ILS)) AS AMOUNT_ILS
       FROM ${T_FCT_EXPENSE} e
-      JOIN ${T_DIM_GL_ACCOUNT} g ON e.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID
-      LEFT JOIN ${T_DIM_DEPARTMENT} d ON e.DEPARTMENT_ID = d.DEPARTMENT_ID
+      JOIN ${T_DIM_GL_ACCOUNT} g ON e.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID AND g.SUBSIDIARY_ID = e.SUBSIDIARY_ID
+      LEFT JOIN ${T_DIM_DEPARTMENT} d ON e.DEPARTMENT_ID = d.DEPARTMENT_ID AND d.SUBSIDIARY_ID = e.SUBSIDIARY_ID
       WHERE e.SUBSIDIARY_ID = 3
         AND e.SOURCE = 'netsuite'
         AND g.IS_PAYROLL = TRUE
@@ -1917,7 +1937,7 @@ function createSnowflakeClient(env) {
              SUM(e.AMOUNT_EUR) AS EUR,
              SUM(e.AMOUNT_ILS) AS ILS
       FROM ${T_FCT_EXPENSE} e
-      JOIN ${T_DIM_GL_ACCOUNT} g ON e.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID
+      JOIN ${T_DIM_GL_ACCOUNT} g ON e.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID AND g.SUBSIDIARY_ID = e.SUBSIDIARY_ID
       WHERE e.SUBSIDIARY_ID = 3
         AND e.SOURCE = 'netsuite'
         AND g.GL_ACCOUNT_NUMBER LIKE '76%'
@@ -1947,7 +1967,7 @@ function createSnowflakeClient(env) {
              g.GL_ACCOUNT_NAME AS ACCT_NAME,
              ROUND(SUM(e.AMOUNT_EUR)) AS AMOUNT_EUR
       FROM ${T_FCT_EXPENSE} e
-      JOIN ${T_DIM_GL_ACCOUNT} g ON e.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID
+      JOIN ${T_DIM_GL_ACCOUNT} g ON e.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID AND g.SUBSIDIARY_ID = e.SUBSIDIARY_ID
       WHERE e.SUBSIDIARY_ID = ${sub}
         AND e.SOURCE = 'netsuite'
         AND g.IS_PAYROLL = FALSE

@@ -26,10 +26,13 @@
 //   are NOT part of this pasted block:
 //       SELECT DISTINCT GL_ACCOUNT_NUMBER
 //       FROM DL_PRODUCTION.CONSUMER_HUB__FINANCE.DIM_GL_ACCOUNT__FINANCE
-//       WHERE IS_PAYROLL = TRUE
+//       WHERE IS_PAYROLL = TRUE AND SUBSIDIARY_ID = 3
 //   (they resolve the payroll GL-account set used elsewhere in the file). They
 //   were migrated FINANCE.DIM_GL_ACCOUNT → CONSUMER_HUB__FINANCE.DIM_GL_ACCOUNT__FINANCE
-//   in the same cutover (prod commit ff6ce22). The first splice fix missed them
+//   in the same cutover (prod commit ff6ce22). Since December 2026 the view has one row per
+//   account per company, so those lookups also need `AND SUBSIDIARY_ID = 3` (LSports), and every
+//   join to DIM_GL_ACCOUNT__FINANCE or DIM_DEPARTMENT__FINANCE must match SUBSIDIARY_ID too: a join
+//   on the id alone counts each LSports row once per company (about 5x on 2026's budget). The first splice fix missed them
 //   because they live outside this block — so if you ever re-paste or re-derive
 //   the parent route file, migrate those four lookups too, or the finance-user
 //   revoke will make the Targets sync fail with "schema FINANCE does not exist".
@@ -246,8 +249,8 @@ export async function populateBudgetTargets(opts: {
       ROUND(SUM(b.AMOUNT_EUR_CC), 2) AS MONTH_AMOUNT_EUR,
       b.SUBSIDIARY_ID     AS SUBSIDIARY_ID
     FROM DL_PRODUCTION.CONSUMER_HUB__FINANCE.FCT_BUDGET__FINANCE b
-    JOIN      DL_PRODUCTION.CONSUMER_HUB__FINANCE.DIM_GL_ACCOUNT__FINANCE  g ON b.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID
-    LEFT JOIN DL_PRODUCTION.CONSUMER_HUB__FINANCE.DIM_DEPARTMENT__FINANCE  d ON b.DEPARTMENT_ID = d.DEPARTMENT_ID
+    JOIN      DL_PRODUCTION.CONSUMER_HUB__FINANCE.DIM_GL_ACCOUNT__FINANCE  g ON b.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID AND g.SUBSIDIARY_ID = b.SUBSIDIARY_ID
+    LEFT JOIN DL_PRODUCTION.CONSUMER_HUB__FINANCE.DIM_DEPARTMENT__FINANCE  d ON b.DEPARTMENT_ID = d.DEPARTMENT_ID AND d.SUBSIDIARY_ID = b.SUBSIDIARY_ID
     WHERE b.SUBSIDIARY_ID = ${subsidiary}
       AND b.BUDGET_MONTH_DATE >= '${yearStart}-01-01'
       AND b.BUDGET_MONTH_DATE <= '${yearEnd}-12-31'
@@ -302,7 +305,7 @@ export async function populateBudgetTargets(opts: {
           ${amountExpr} AS AMOUNT_ILS,
           e.SOURCE
         FROM DL_PRODUCTION.CONSUMER_HUB__FINANCE.FCT_EXPENSE__FINANCE e
-        JOIN DL_PRODUCTION.CONSUMER_HUB__FINANCE.DIM_GL_ACCOUNT__FINANCE g ON e.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID
+        JOIN DL_PRODUCTION.CONSUMER_HUB__FINANCE.DIM_GL_ACCOUNT__FINANCE g ON e.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID AND g.SUBSIDIARY_ID = e.SUBSIDIARY_ID
         WHERE e.SOURCE IN ('future_cost_override', 'future_cost_increment')
           AND e.SUBSIDIARY_ID = ${subsidiary}
           AND EXTRACT(YEAR FROM e.CAL_MONTH_START_DATE) IN (${years.join(',')})
@@ -459,8 +462,8 @@ export async function populateBudgetTargets(opts: {
           ${amountExprEur} AS MONTH_AMOUNT_EUR,
           e.SUBSIDIARY_ID     AS SUBSIDIARY_ID
         FROM DL_PRODUCTION.CONSUMER_HUB__FINANCE.FCT_EXPENSE__FINANCE e
-        JOIN      DL_PRODUCTION.CONSUMER_HUB__FINANCE.DIM_GL_ACCOUNT__FINANCE  g ON e.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID
-        LEFT JOIN DL_PRODUCTION.CONSUMER_HUB__FINANCE.DIM_DEPARTMENT__FINANCE  d ON e.DEPARTMENT_ID = d.DEPARTMENT_ID
+        JOIN      DL_PRODUCTION.CONSUMER_HUB__FINANCE.DIM_GL_ACCOUNT__FINANCE  g ON e.GL_ACCOUNT_ID = g.GL_ACCOUNT_ID AND g.SUBSIDIARY_ID = e.SUBSIDIARY_ID
+        LEFT JOIN DL_PRODUCTION.CONSUMER_HUB__FINANCE.DIM_DEPARTMENT__FINANCE  d ON e.DEPARTMENT_ID = d.DEPARTMENT_ID AND d.SUBSIDIARY_ID = e.SUBSIDIARY_ID
         WHERE e.SUBSIDIARY_ID = ${subsidiary}
           AND e.SOURCE NOT IN ('future_cost_override', 'future_cost_increment')
           AND e.CAL_MONTH_START_DATE IN (${dateList})
@@ -783,6 +786,7 @@ export async function populateBudgetTargets(opts: {
           SELECT GL_ACCOUNT_ID, PARENT_GL_ACCOUNT_NAME AS CATEGORY, IS_PAYROLL
           FROM DL_PRODUCTION.CONSUMER_HUB__FINANCE.DIM_GL_ACCOUNT__FINANCE
           WHERE GL_ACCOUNT_ID IN (${accountIds.join(',')})
+            AND SUBSIDIARY_ID = ${Number(subsidiary) || 3}
         `);
         for (const m of metaRows) {
           accountMeta.set(Number(m.GL_ACCOUNT_ID), {
