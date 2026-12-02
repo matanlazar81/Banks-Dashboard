@@ -55,9 +55,10 @@ differs from HiBob's group (`EMPLOYEE_GROUP`).
 
 ## Not changed, and open
 
-- **Cash month.** `FCT_EXPENSE__FINANCE` now has `CASH_MONTH_START_DATE` beside the P&L month. The pages
-  still use the P&L month. In 2026 one LSports adjustment, 574,000 EUR, has a different cash month.
-  Whether the New Bank Dashboard's cash projection should use it is Matan's decision.
+- **Cash month.** `FCT_EXPENSE__FINANCE` now has `CASH_MONTH_START_DATE` beside the P&L month. In 2026
+  one LSports adjustment, 574,000 EUR, has a different cash month. Decided the same day: the New Bank
+  Dashboard's cash projection uses it, every other page keeps the P&L month
+  (`docs/release-notes/cash-month-new-bank-dashboard.md`).
 - **BringIts is shown nowhere.** Every read is LSports'.
 - **The salary projection's headcount by HiBob group** stays on HiBob's `EMPLOYEE_GROUP`, by design.
 

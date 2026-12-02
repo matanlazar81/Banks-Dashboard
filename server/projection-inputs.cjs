@@ -54,15 +54,17 @@ async function gather({ now, cmp, nsClient, sfClient, queueNsCall, scenarioName 
   const sf = wrapClient(sfClient, 'sf', failures, null);
   const Y = now.getFullYear();
   const scenarioP = cmp.loadScenarioDataAsync(scenarioName);
-  const { inputs, meta } = await cmp.gatherInputs(ns, sf, Y);
+  // cashMonth: the New Bank Dashboard's copy of the override-merged budgets, with each budget-sheet
+  // adjustment in the month its cash moves (null from a gatherer without it).
+  const { inputs, meta, cashMonth } = await cmp.gatherInputs(ns, sf, Y);
   const extras = await fetchRollForwardExtras(sf, Y);
   const scenario = await scenarioP;
-  return { inputs, meta, extras, scenario, failures };
+  return { inputs, meta, cashMonth: cashMonth || null, extras, scenario, failures };
 }
 
 /**
  * The engine inputs for `now`'s year. opts: { now, cmp, nsClient, sfClient, queueNsCall, scenarioName, reuseMs? }.
- * Resolves { inputs, meta, extras, scenario, failures }. Callers must treat the result as read-only:
+ * Resolves { inputs, meta, cashMonth, extras, scenario, failures }. Callers must treat the result as read-only:
  * it can be shared with the other page's computation.
  */
 function loadProjectionInputs(opts) {

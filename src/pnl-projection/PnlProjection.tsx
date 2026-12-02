@@ -246,7 +246,8 @@ export default function PnlProjection() {
               operating profit equals the EBITDA P&amp;L, net profit is the sum of every P&amp;L account, and Salaries CAPEX
               (950000) lowers payroll costs. Forecast months use the same engine, inputs and plan as the cash projection,
               without a collection rate: customer revenue from Snowflake's monthly revenue, pipeline and churn, payroll from
-              the last closed payroll month, operating expenses from the vendor budget. Lines the cash projection does not
+              the last closed payroll month, operating expenses from the vendor budget, each budget-sheet adjustment in its
+              P&amp;L month (the cash projection puts it in the month its cash moves). Lines the cash projection does not
               model use NetSuite run-rates (other revenue, finance and depreciation: last 3 months; CAPEX: last month) or the
               Snowflake budget when there is one. {y1} rolls forward from {y0}: payroll at the Oct–Dec run-rate,
               operating expenses mirrored month by month, revenue at the Oct–Dec run-rate, no new pipeline, churn or FX

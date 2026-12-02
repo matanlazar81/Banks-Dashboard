@@ -260,6 +260,77 @@ function scenarioKnobs(sd, year) {
   };
 }
 
+// ── budget overrides: the budget sheet's manual adjustments ──────────────────
+// Merged exactly as the vite/prod handlers do. Salary budget: the payroll accounts' overrides
+// (vite.config.ts:1016-1029). Category budget: the overrides outside the Payroll category
+// (vite.config.ts:414-433). Each adjustment sits in its P&L month (`month`). Merges into the objects
+// it is given; `applied` records the change each adjustment made, for toCashMonths().
+function applyBudgetOverrides({ salaryBudget, categoryBudget, overrides, payrollAccounts, year }) {
+  const sfSalaryBudget = salaryBudget || {};
+  const sfSalaryOverrides = [];
+  const applied = [];
+  for (const ov of overrides || []) {
+    if (!payrollAccounts.has(ov.account)) continue;
+    const mKey = ov.month;
+    if (!mKey || mKey < `${year}-01`) continue;
+    if (!sfSalaryBudget[mKey]) sfSalaryBudget[mKey] = { eur: 0, ils: 0 };
+    const oldVal = sfSalaryBudget[mKey].eur;
+    if (ov.mode === 'Override') sfSalaryBudget[mKey].eur = ov.amountEUR;
+    else sfSalaryBudget[mKey].eur += ov.amountEUR;
+    sfSalaryOverrides.push({ ...ov, mKey, oldVal, newVal: sfSalaryBudget[mKey].eur });
+    applied.push({ ov, kind: 'salary', mKey, delta: sfSalaryBudget[mKey].eur - oldVal });
+  }
+  const sfBudget = categoryBudget || { byMonth: {}, totalByMonth: {} };
+  if (!sfBudget.byMonth) sfBudget.byMonth = {};
+  if (!sfBudget.totalByMonth) sfBudget.totalByMonth = {};
+  for (const ov of overrides || []) {
+    const mKey = ov.month;
+    const category = ov.category || `Acct ${(ov.account || '').substring(0, 3)}`;
+    if (!mKey || mKey < `${year}-01`) continue;
+    if (category === 'Payroll') continue;
+    if (!sfBudget.byMonth[mKey]) sfBudget.byMonth[mKey] = {};
+    if (!sfBudget.totalByMonth[mKey]) sfBudget.totalByMonth[mKey] = { eur: 0, ils: 0 };
+    const oldVal = sfBudget.byMonth[mKey][category] || 0;
+    if (ov.mode === 'Override') { sfBudget.byMonth[mKey][category] = ov.amountEUR; sfBudget.totalByMonth[mKey].eur += (ov.amountEUR - oldVal); }
+    else { sfBudget.byMonth[mKey][category] = oldVal + ov.amountEUR; sfBudget.totalByMonth[mKey].eur += ov.amountEUR; }
+    applied.push({ ov, kind: 'category', category, mKey, delta: sfBudget.byMonth[mKey][category] - oldVal });
+  }
+  return { sfSalaryBudget, sfSalaryOverrides, sfBudget, applied };
+}
+
+// The New Bank Dashboard's copy of the merged inputs: each adjustment's change moves from its P&L month to
+// its cash month (`cashMonth`, FCT_EXPENSE.CASH_MONTH_START_DATE), which differs only when the budget sheet
+// gives the adjustment a cash-flow offset. Only the adjustment moves, never the budget under it, so the
+// total over the months is unchanged: an Override moves as the change it made (new − old), an Increment as
+// its amount. An adjustment whose P&L month is before the year stays out, as in the merge. Works on copies:
+// the merged objects are shared with the P&L Projection. Returns { inputs, moves }.
+function toCashMonths({ sfSalaryBudget, sfSalaryOverrides, sfBudget, applied }) {
+  const copy = (x) => JSON.parse(JSON.stringify(x));
+  const salary = copy(sfSalaryBudget);
+  const budget = copy(sfBudget);
+  const moves = [];
+  for (const a of applied) {
+    const to = a.ov.cashMonth;
+    if (!to || to === a.mKey || !a.delta) continue;
+    if (a.kind === 'salary') {
+      salary[a.mKey].eur -= a.delta;
+      if (!salary[to]) salary[to] = { eur: 0, ils: 0 };
+      salary[to].eur += a.delta;
+    } else {
+      budget.byMonth[a.mKey][a.category] -= a.delta;
+      budget.totalByMonth[a.mKey].eur -= a.delta;
+      if (!budget.byMonth[to]) budget.byMonth[to] = {};
+      if (!budget.totalByMonth[to]) budget.totalByMonth[to] = { eur: 0, ils: 0 };
+      budget.byMonth[to][a.category] = (budget.byMonth[to][a.category] || 0) + a.delta;
+      budget.totalByMonth[to].eur += a.delta;
+    }
+    moves.push({ kind: a.kind, account: a.ov.account, mode: a.ov.mode, from: a.mKey, to, eur: a.delta });
+  }
+  // In lastActual mode the engine adds each salary override's own change in the month it carries.
+  const overrides = sfSalaryOverrides.map((o) => ({ ...o, mKey: o.cashMonth && o.cashMonth !== o.mKey ? o.cashMonth : o.mKey }));
+  return { inputs: { sfSalaryBudget: salary, sfSalaryOverrides: overrides, sfBudget: budget }, moves };
+}
+
 // ── gather every data input server-side (mirrors App.tsx fetchData) ──────────
 async function gatherInputs(ns, sf, year) {
   console.log(`[compute] Gathering inputs for LSports (sub ${SUBSIDIARY}), year ${year}…`);
@@ -332,33 +403,13 @@ async function gatherInputs(ns, sf, year) {
   const monthlyHCImpact = await tryFetch('sf.fetchMonthlyHCImpact', () => sf.fetchMonthlyHCImpact(year, lastActualSalaryMonth), {});
 
   // ── Apply the two budget-override merges exactly as the vite/prod handlers do ──
-  // Salary budget: payroll-account overrides only (vite.config.ts:1016-1029).
-  const sfSalaryBudget = salBudgetBase || {};
-  const sfSalaryOverrides = [];
-  for (const ov of overrides || []) {
-    if (!payrollAccounts.has(ov.account)) continue;
-    const mKey = ov.month;
-    if (!mKey || mKey < `${year}-01`) continue;
-    if (!sfSalaryBudget[mKey]) sfSalaryBudget[mKey] = { eur: 0, ils: 0 };
-    const oldVal = sfSalaryBudget[mKey].eur;
-    if (ov.mode === 'Override') sfSalaryBudget[mKey].eur = ov.amountEUR;
-    else sfSalaryBudget[mKey].eur += ov.amountEUR;
-    sfSalaryOverrides.push({ ...ov, mKey, oldVal, newVal: sfSalaryBudget[mKey].eur });
-  }
-  // Category budget: non-payroll overrides only (vite.config.ts:414-433).
-  const sfBudget = sfBudgetBase || { byMonth: {}, totalByMonth: {} };
-  if (!sfBudget.byMonth) sfBudget.byMonth = {};
-  if (!sfBudget.totalByMonth) sfBudget.totalByMonth = {};
-  for (const ov of overrides || []) {
-    const mKey = ov.month;
-    const category = ov.category || `Acct ${(ov.account || '').substring(0, 3)}`;
-    if (!mKey || mKey < `${year}-01`) continue;
-    if (category === 'Payroll') continue;
-    if (!sfBudget.byMonth[mKey]) sfBudget.byMonth[mKey] = {};
-    if (!sfBudget.totalByMonth[mKey]) sfBudget.totalByMonth[mKey] = { eur: 0, ils: 0 };
-    const oldVal = sfBudget.byMonth[mKey][category] || 0;
-    if (ov.mode === 'Override') { sfBudget.byMonth[mKey][category] = ov.amountEUR; sfBudget.totalByMonth[mKey].eur += (ov.amountEUR - oldVal); }
-    else { sfBudget.byMonth[mKey][category] = oldVal + ov.amountEUR; sfBudget.totalByMonth[mKey].eur += ov.amountEUR; }
+  // On each adjustment's P&L month, as the Bank Dashboard and the nightly figure. The New Bank Dashboard
+  // takes the cash-month copy instead (cashMonth below); the P&L Projection keeps these.
+  const merged = applyBudgetOverrides({ salaryBudget: salBudgetBase, categoryBudget: sfBudgetBase, overrides, payrollAccounts, year });
+  const { sfSalaryBudget, sfSalaryOverrides, sfBudget } = merged;
+  const cashMonth = toCashMonths(merged);
+  if (cashMonth.moves.length) {
+    console.log(`[compute]   → ${cashMonth.moves.length} budget adjustment(s) have a different cash month (New Bank Dashboard only)`);
   }
 
   // nsPaidVendors: sum the grid into byMonth (App.tsx:2790-2795); seed fallback for LSports/2026.
@@ -424,7 +475,9 @@ async function gatherInputs(ns, sf, year) {
       monthlyReval, nsBankClassified, sfFinanceBudget, dividendExclusions,
       book, bookLocal, yearStartBalance, prevMonthEndBalance, liveFxRate,
     },
-    meta: { lastActualSalaryMonth, overridesApplied: sfSalaryOverrides.length, adjEur, adjIls },
+    meta: { lastActualSalaryMonth, overridesApplied: sfSalaryOverrides.length, adjEur, adjIls, cashMonthMoves: cashMonth.moves.length },
+    // The New Bank Dashboard's copy of the three override-merged inputs, on the cash month (toCashMonths).
+    cashMonth,
   };
 }
 
@@ -593,4 +646,4 @@ if (require.main === module) {
   main().catch((e) => { console.error(`[compute] FATAL: ${e && e.stack ? e.stack : e}`); process.exit(1); });
 }
 
-module.exports = { gatherInputs, loadScenarioData, loadScenarioDataAsync, scenarioKnobs, ILS_REVAL_RATE, SUBSIDIARY };
+module.exports = { gatherInputs, applyBudgetOverrides, toCashMonths, loadScenarioData, loadScenarioDataAsync, scenarioKnobs, ILS_REVAL_RATE, SUBSIDIARY };

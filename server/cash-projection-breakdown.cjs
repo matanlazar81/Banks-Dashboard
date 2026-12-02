@@ -125,6 +125,8 @@ function captureYear(rows, inputs) {
       src: sourcesFor(r, inputs),
       salary: num(r.salary), salaryBase: num(r.salaryBase), salaryILS: num(r.salaryILS),
       vendors: num(r.vendors), vendorsBase: num(r.vendorsBase), vendorsILS: num(r.vendorsILS),
+      // A projection-year month: last year's budget-sheet adjustments whose cash moves in it.
+      vendorsCashIn: num(((inputs.cashMovesIn || {})[r.mKey] || {}).vendors),
       collections: num(r.collections), collectionsILS: num(r.collectionsILS),
       collectionsActual: num(r.collectionsActual), collectionsRemaining: num(r.collectionsRemaining),
       collectionsRevenue: num(r.collectionsRevenue), collectionsForecast: num(r.collectionsForecast),
@@ -466,6 +468,10 @@ async function buildVendors(ctx) {
   if (!srcCtx) throw new BreakdownError(`${monthLong(srcKey)} is not part of the projection.`);
   const src = await buildMonth(srcCtx);
   const rows = src.sections[0].rows.map((r) => ({ ...r, key: `mirror:${r.key}` }));
+  if (M.vendorsCashIn) {
+    rows.push(adjust('cash-month', `${ctx.prevYear} budget-sheet adjustment paid this month`, M.vendorsCashIn, M.vendorsCashIn * ratio,
+      `A ${ctx.prevYear} adjustment with a cash-flow offset in the budget sheet: its cash moves in ${monthLong(ctx.mKey)}.`));
+  }
   const plan = M.vendors - M.vendorsBase;
   rows.push(adjust('plan', `Plan adjustments (${ctx.year})`, plan, plan * ratio));
   return {

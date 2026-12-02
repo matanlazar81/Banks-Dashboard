@@ -640,10 +640,27 @@ async function testModel(payload) {
   check(kpis.netByYear.length === 2 && near(kpis.accumulatedEnd.value, payload.variants.plan.years[1].rows[11].eur.accClosing), 'KPI: net profit per year and the accumulated profit at the end');
 }
 
+// The gatherer's cash-month copy of the budget-sheet adjustments is the New Bank Dashboard's only: this page
+// keeps every adjustment in its P&L month.
+async function testCashMonthIgnored() {
+  console.log('\n--- cash month: the P&L Projection keeps the P&L month ---');
+  const g = syntheticGather();
+  const moved = clone(g.inputs.sfBudget);
+  const [from, to] = [mk(Y, 11), mk(Y, 12)];
+  const cat = Object.keys(moved.byMonth[from])[0];
+  moved.byMonth[from][cat] -= 100_000; moved.totalByMonth[from].eur -= 100_000;
+  moved.byMonth[to][cat] += 100_000; moved.totalByMonth[to].eur += 100_000;
+  const plain = await runPnl();
+  const withCash = await runPnl({ gather: { ...g, cashMonth: { inputs: { sfBudget: moved }, moves: [] } } });
+  check(JSON.stringify(withCash.payload.variants) === JSON.stringify(plain.payload.variants),
+    'P&L Projection: the cash projection\'s cash-month copy changes nothing here');
+}
+
 async function main() {
   console.log('=== pnl-projection checks (synthetic data) ===');
   testMapping();
   const computed = await testPayload();
+  await testCashMonthIgnored();
   await testDegraded();
   const { cacheFile } = await testHandler(computed);
   await testBreakdowns(computed, cacheFile);

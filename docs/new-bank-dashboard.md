@@ -141,7 +141,20 @@ carry finance-it's CSRF token. The formulas are `src/forecast/targets.mjs`, chec
 - **Current year:** identical engine inputs to the nightly net-cash job (`net-cash-forecast-compute.cjs`
   main()): same feeds, same budget-override merges, same scenario knobs, basis forced to *Pipeline*
   revenue + *Last-Actual* salary. The Plan's December closing plus its FY Dividend paid therefore equals
-  the official net-cash forecast (an operating-view figure) for the same data.
+  the official net-cash forecast (an operating-view figure) for the same data, with one exception below.
+- **Cash month (since December 2026):** this page puts each budget-sheet adjustment (the overrides and
+  increments in `FCT_EXPENSE`) in the month its cash moves, `CASH_MONTH_START_DATE`. Everywhere else
+  (the Bank Dashboard, the nightly figure, the P&L Projection, Metrics, budget comparisons) it stays in
+  its P&L month, `CAL_MONTH_START_DATE`. The two differ only for an adjustment with a cash-flow offset in
+  the budget sheet. Only the adjustment's change moves, never the budget under it, so the total over the
+  months is the same; the December closing differs from the nightly figure only when an offset crosses
+  the year end. An adjustment of this year whose cash moves next year is added to that month of next
+  year (`addCashMovesToNextYear()`; the roll-forward carries no adjustments otherwise), and the
+  breakdown shows it as its own row. Next year's own adjustments are not projected on either basis.
+  `gatherInputs()` returns both: `inputs` on the P&L month and `cashMonth` (the three override-merged
+  inputs, from `toCashMonths()`), and `payload.adjustments` lists this year's adjustments that moved.
+  In 2026 one LSports adjustment moves: an increment of 574,000 EUR on 745001, P&L month December 2026,
+  cash month January 2027.
 - **Next year** (port of the Bank Dashboard's projection-year loader, `App.tsx:2633-2856`):
   - opening = current-year December closing in bank cash (the engine runs on the operating-view
     closing; the current year's dividends are taken out of every next-year balance for display);
