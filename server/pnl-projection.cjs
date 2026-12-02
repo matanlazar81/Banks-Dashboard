@@ -8,7 +8,8 @@
 //   • actual months  — NetSuite GL by account (ns.fetchPnlActuals), mapped to lines by
 //                      server/pnl-lines.cjs. Every line equals NetSuite exactly; EBITDA is the
 //                      "EBITDA_Profit and Loss" Operating Profit and Net profit the sum of every P&L
-//                      account.
+//                      account. The months before the current one, except the previous month while
+//                      NetSuite has not booked its payroll yet (closedMonthsOf): that one is projected.
 //   • forecast months — the same engine and inputs as the cash projection (shared input stage), run
 //                      with the current month projected as a whole month and the collection rate at
 //                      100% (revenue is recognised, not collected). Lines the cash engine does not
@@ -29,7 +30,7 @@ const { sumByLine, classifyAccount } = require('./pnl-lines.cjs');
 const { pnlTargetsBase } = require('./targets-base.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const SCHEMA_VERSION = 2; // 2: payload.targetsBase
+const SCHEMA_VERSION = 3; // 2: payload.targetsBase; 3: a previous month without its payroll is projected (actuals.heldBack)
 const DETAILS_VERSION = 1;
 const DEFAULT_CACHE_FILE = path.join(ROOT, 'data', 'pnl-projection-cache.json');
 const { ProjectionError } = cp;
@@ -102,6 +103,25 @@ function monthsBefore(year, monthIdx, n) {
   return out;
 }
 const shortLabel = (mKey) => new Date(`${mKey}-15T12:00:00`).toLocaleString('en-GB', { month: 'short', year: 'numeric' });
+
+/**
+ * How many months of the current year count as actual: every month before the current one, except the
+ * previous month while NetSuite has not booked its payroll. In the first days of a month the previous
+ * month is still open (December 2026: November had −25K of payroll against 2.0–2.4M a month), and as an
+ * actual month its near-empty P&L would also drag down everything built on it: the next year's payroll
+ * run-rate and its mirrored costs. Payroll is booked once the month's payroll is at least half the largest
+ * of the 12 months before it, the rule of the salary basis (fetchSalaryActualsByDept). Only the previous
+ * month is ever held back. Returns { closedIdx, heldBack }: months 0..closedIdx−1 are actual; heldBack is
+ * the held-back month's key, or null.
+ */
+function closedMonthsOf({ totalsByMonth, year, currentIdx }) {
+  if (currentIdx === 0) return { closedIdx: 0, heldBack: null };
+  const booked = (k) => -num(totalsByMonth[k] && totalsByMonth[k].payroll && totalsByMonth[k].payroll.eur);
+  const prev = mk(year, currentIdx - 1);
+  const largest = Math.max(0, ...monthsBefore(year, currentIdx - 1, 12).map(booked));
+  if (largest > 0 && booked(prev) < largest * 0.5) return { closedIdx: currentIdx - 1, heldBack: prev };
+  return { closedIdx: currentIdx, heldBack: null };
+}
 
 /**
  * The lines the cash engine does not model, for forecast months (variant-independent). From the NetSuite
@@ -245,8 +265,10 @@ async function computePnlProjection(opts) {
     totalsByMonth[mKey] = s.totals;
     accountsByMonth[mKey] = s.accounts;
   }
-  const rules = makeForecastRules({ totalsByMonth, budgetRows, currentYear: Y, currentIdx: curIdx });
-  const statusOf = (mi) => (mi < curIdx ? 'actual' : mi === curIdx ? 'current' : 'forecast');
+  // Months 0..closedIdx−1 are NetSuite's; a previous month without its payroll yet is projected.
+  const { closedIdx, heldBack } = closedMonthsOf({ totalsByMonth, year: Y, currentIdx: curIdx });
+  const rules = makeForecastRules({ totalsByMonth, budgetRows, currentYear: Y, currentIdx: closedIdx });
+  const statusOf = (mi) => (mi < closedIdx ? 'actual' : mi === curIdx ? 'current' : 'forecast');
 
   const snapshot = rf.snapshotFieldsFromLive({
     sourceYear: Y,
@@ -257,16 +279,17 @@ async function computePnlProjection(opts) {
     now,
   });
 
-  // The engine sees the last day of the previous month as "now": the current month is then a whole
-  // forecast month (its partial postings are not a month's P&L). Closed months are NetSuite's anyway.
-  const pnlNow = new Date(Y, curIdx, 0, 12);
+  // The engine sees the last day of the last actual month as "now": the current month (and a held-back
+  // previous month) is then a whole forecast month (its partial postings are not a month's P&L).
+  // Closed months are NetSuite's anyway.
+  const pnlNow = new Date(Y, closedIdx, 0, 12);
   const planData = (scenario && scenario.data) || {};
   const planLoaded = Object.keys(planData).length > 0;
   const variants = {};
   const raw = {};
   const details = {
     version: DETAILS_VERSION, years: [Y, T], basis: actuals.basis, accountIds: actuals.accountIds || {},
-    accounts: Object.fromEntries(Object.entries(accountsByMonth).filter(([k]) => k.startsWith(`${Y}-`) && k < mk(Y, curIdx))),
+    accounts: Object.fromEntries(Object.entries(accountsByMonth).filter(([k]) => k.startsWith(`${Y}-`) && k < mk(Y, closedIdx))),
     rules: { last3: rules.last3, capexFrom: rules.capexFrom, totals: totalsByMonth },
     variants: {},
   };
@@ -365,10 +388,13 @@ async function computePnlProjection(opts) {
     if (opts.includeRaw) raw[variant] = { rows: { [Y]: rowsY, [T]: rowsT }, inputs: { [Y]: inputsY, [T]: inputsT } };
   }
 
-  const actualThrough = curIdx > 0 ? mk(Y, curIdx - 1) : null;
+  const actualThrough = closedIdx > 0 ? mk(Y, closedIdx - 1) : null;
   const warnings = [];
   if (!planLoaded) warnings.push(`The plan "${scenarioName}" was not found, so Plan shows the base forecast.`);
   if (!meta.lastActualSalaryMonth) warnings.push('No closed payroll month to project salary from; payroll falls back to the budget.');
+  if (heldBack) {
+    warnings.push(`${shortLabel(heldBack)} is shown as a forecast until NetSuite has its payroll; it becomes an actual month once payroll is booked.`);
+  }
   if (actualThrough && !Object.keys(actuals.byMonth).some((k) => k === actualThrough)) {
     warnings.push(`NetSuite has no P&L postings for ${shortLabel(actualThrough)} yet.`);
   }
@@ -390,7 +416,7 @@ async function computePnlProjection(opts) {
     company: cp.COMPANY,
     years: [Y, T],
     plan: { name: scenarioName, loaded: planLoaded, source: !planLoaded ? 'none' : src.startsWith('Postgres') ? 'postgres' : 'file' },
-    actuals: { source: 'netsuite', basis: actuals.basis, through: actualThrough },
+    actuals: { source: 'netsuite', basis: actuals.basis, through: actualThrough, heldBack },
     degraded: failedFeeds.length > 0,
     failedFeeds,
     warnings,
