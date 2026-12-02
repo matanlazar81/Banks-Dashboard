@@ -887,6 +887,79 @@ async function testModel(payload) {
   check(k.closings.length === 2 && k.lowest.value === minClosing && k.bankToday.asOf === '2026-09-30', 'KPIs: year-end closings, lowest projected month-end, bank today');
 }
 
+// ── cash month: the budget sheet's adjustments ──────────────────────────────
+// FCT_EXPENSE.CASH_MONTH_START_DATE (December 2026): an adjustment with a cash-flow offset sits in the
+// month its cash moves on the New Bank Dashboard, and in its P&L month everywhere else.
+async function testCashMonth() {
+  console.log('\n--- cash month (budget-sheet adjustments) ---');
+  const ov = (o) => ({ glAccountId: 1, department: 7, comments: '', ...o });
+  const overrides = [
+    ov({ account: '640001', category: 'Cloud', mode: 'Increment', amountEUR: 100_000, month: mk(Y, 11), cashMonth: mk(T, 1) }),
+    ov({ account: '640001', category: 'Cloud', mode: 'Override', amountEUR: 450_000, month: mk(Y, 12), cashMonth: mk(Y, 12) }),
+    ov({ account: '760001', category: 'Payroll', mode: 'Increment', amountEUR: 50_000, month: mk(Y, 11), cashMonth: mk(Y, 12) }),
+    ov({ account: '760001', category: 'Payroll', mode: 'Override', amountEUR: 2_100_000, month: mk(Y, 12), cashMonth: mk(T, 2) }),
+    ov({ account: '640001', category: 'Cloud', mode: 'Increment', amountEUR: 70_000, month: mk(Y - 1, 12), cashMonth: mk(Y, 1) }),
+  ];
+  const merged = cmp.applyBudgetOverrides({
+    salaryBudget: { [mk(Y, 11)]: { eur: 2_000_000, ils: 0 }, [mk(Y, 12)]: { eur: 2_000_000, ils: 0 } },
+    categoryBudget: {
+      byMonth: { [mk(Y, 11)]: { Cloud: 500_000 }, [mk(Y, 12)]: { Cloud: 500_000 } },
+      totalByMonth: { [mk(Y, 11)]: { eur: 500_000, ils: 0 }, [mk(Y, 12)]: { eur: 500_000, ils: 0 } },
+    },
+    overrides,
+    payrollAccounts: new Set(['760001']),
+    year: Y,
+  });
+  const mb = merged.sfBudget;
+  check(mb.byMonth[mk(Y, 11)].Cloud === 600_000 && mb.byMonth[mk(Y, 12)].Cloud === 450_000
+    && mb.totalByMonth[mk(Y, 11)].eur === 600_000 && mb.totalByMonth[mk(Y, 12)].eur === 450_000 && !mb.byMonth[mk(Y - 1, 12)],
+    'P&L month (unchanged merge): an Increment adds in its P&L month, an Override replaces, last year stays out');
+  check(merged.sfSalaryBudget[mk(Y, 11)].eur === 2_050_000 && merged.sfSalaryBudget[mk(Y, 12)].eur === 2_100_000
+    && merged.sfSalaryOverrides.map((o) => o.mKey).join() === `${mk(Y, 11)},${mk(Y, 12)}`,
+    'P&L month (unchanged merge): payroll adjustments in their P&L month');
+
+  const before = JSON.stringify([merged.sfSalaryBudget, merged.sfSalaryOverrides, merged.sfBudget]);
+  const cash = cmp.toCashMonths(merged);
+  check(JSON.stringify([merged.sfSalaryBudget, merged.sfSalaryOverrides, merged.sfBudget]) === before,
+    'cash month: works on copies (the P&L Projection shares the merged inputs)');
+  const cb = cash.inputs.sfBudget;
+  check(cb.byMonth[mk(Y, 11)].Cloud === 500_000 && cb.totalByMonth[mk(Y, 11)].eur === 500_000
+    && cb.byMonth[mk(T, 1)].Cloud === 100_000 && cb.totalByMonth[mk(T, 1)].eur === 100_000,
+    'cash month: an Increment with an offset moves to its cash month; the budget under it stays');
+  check(cb.byMonth[mk(Y, 12)].Cloud === 450_000 && cb.totalByMonth[mk(Y, 12)].eur === 450_000,
+    'cash month: an adjustment without an offset stays in its month');
+  const cs = cash.inputs.sfSalaryBudget;
+  check(cs[mk(Y, 11)].eur === 2_000_000 && cs[mk(Y, 12)].eur === 2_050_000 && cs[mk(T, 2)].eur === 100_000,
+    'cash month: a payroll Override moves as the change it made (2.1M − 2.0M), an Increment as its amount');
+  const so = cash.inputs.sfSalaryOverrides;
+  check(so.map((o) => o.mKey).join() === `${mk(Y, 12)},${mk(T, 2)}` && so[1].newVal - so[1].oldVal === 100_000,
+    'cash month: the engine\'s salary overrides carry their cash month and keep their change');
+  const total = (o) => Object.values(o).reduce((s, v) => s + v.eur, 0);
+  check(total(cs) === total(merged.sfSalaryBudget) && total(cb.totalByMonth) === total(mb.totalByMonth),
+    'cash month: the total over the months is unchanged');
+  check(cash.moves.length === 3 && cash.moves.every((m) => m.from !== m.to && m.from >= mk(Y, 1)),
+    'cash month: three adjustments move; none from before the year');
+
+  // The New Bank Dashboard takes the gatherer's cash-month copy; without one it keeps the P&L month.
+  const g = syntheticGather();
+  const moved = clone(g.inputs.sfBudget);
+  moved.byMonth[mk(Y, 11)].Cloud -= 100_000; moved.totalByMonth[mk(Y, 11)].eur -= 100_000;
+  moved.byMonth[mk(Y, 12)].Cloud += 100_000; moved.totalByMonth[mk(Y, 12)].eur += 100_000;
+  const withCash = { ...g, cashMonth: { inputs: { sfBudget: moved }, moves: [{ kind: 'category', account: '640001', mode: 'Increment', from: mk(Y, 11), to: mk(Y, 12), eur: 100_000 }] } };
+  const pnlRun = await runProjection();
+  const cashRun = await runProjection({ gather: withCash });
+  const pB = pnlRun.raw.base.rows[Y];
+  const cB = cashRun.raw.base.rows[Y];
+  check(cB[10].vendors === pB[10].vendors - 100_000 && cB[11].vendors === pB[11].vendors + 100_000,
+    'New Bank Dashboard: the adjustment leaves November and lands in December, its cash month');
+  check(cashRun.payload.variants.base.years[0].rows[11].eur.closing === pnlRun.payload.variants.base.years[0].rows[11].eur.closing,
+    'New Bank Dashboard: the December closing is unchanged when the cash month stays in the year');
+  const adj = cashRun.payload.adjustments;
+  check(adj.month === 'cash' && adj.moved.length === 1 && adj.moved[0].from === mk(Y, 11) && adj.moved[0].to === mk(Y, 12)
+    && pnlRun.payload.adjustments.month === 'pnl' && pnlRun.payload.adjustments.moved.length === 0,
+    'payload: which month the adjustments sit in, and the moved ones');
+}
+
 async function writeFixture(payload) {
   const out = { _note: 'Synthetic numbers for tests and UI screenshots. Not LSports data.', ...payload, generatedAt: '2026-10-15T07:42:00.000Z', cache: { ageSec: 540, stale: false, staleReason: null, refreshing: false, lastError: null } };
   const file = path.join(__dirname, 'fixtures', 'cash-projection-sample.json');
@@ -902,6 +975,7 @@ async function main() {
   const first = await runProjection();
   testSalaryBasis(rf, first.raw.base.rows[Y]);
   const payload = await testEndToEnd(rf);
+  await testCashMonth();
   await testHandler();
   await testBreakdown();
   await testBreakdownDepartments();

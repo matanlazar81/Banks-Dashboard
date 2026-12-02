@@ -12,6 +12,10 @@
 //   • engine   — computeCashflowForecast() from src/forecast/forecast-core.mjs (shared with the
 //                browser and the nightly job); basis forced to Pipeline + Last-Actual like the
 //                nightly, so the plan's December closing equals the official net-cash figure
+//   • cash month — one difference: this page puts each budget-sheet adjustment in the month its cash
+//                moves (FCT_EXPENSE.CASH_MONTH_START_DATE); the other pages keep its P&L month. The two
+//                differ only for an adjustment with a cash-flow offset; the December closing differs
+//                only when the offset crosses the year end.
 //   • next year — src/forecast/roll-forward.mjs, the port of the old browser-only roll-forward
 //
 // Responses (always JSON, Cache-Control: no-store):
@@ -37,7 +41,7 @@ const { loadProjectionInputs, wrapClient } = require('./projection-inputs.cjs');
 const ROOT = path.resolve(__dirname, '..');
 // 2: balances are cash in the bank with a separate `dividend` figure (1 was the operating view).
 // 3: the entry also carries server-only `details` for GET /api/cash-projection/breakdown.
-const SCHEMA_VERSION = 4; // 4: payload.targetsBase
+const SCHEMA_VERSION = 5; // 4: payload.targetsBase; 5: budget-sheet adjustments on their cash month (payload.adjustments)
 const COMPANY = 'lsports';
 const DEFAULT_SCENARIO = 'Exit plan June26';
 const MIN = 60 * 1000;
@@ -117,9 +121,14 @@ async function computeCashProjection(opts) {
   const scenarioName = process.env.NET_CASH_SCENARIO_NAME || DEFAULT_SCENARIO;
 
   // Shared with the P&L Projection: one NetSuite/Snowflake pull serves both pages (read-only here).
-  const { inputs, meta, extras, scenario, failures } = await loadProjectionInputs({
+  const shared = await loadProjectionInputs({
     now, cmp, nsClient, sfClient, queueNsCall: opts.queueNsCall, scenarioName,
   });
+  const { meta, extras, scenario, failures } = shared;
+  // A cash view: the budget sheet's adjustments sit in the month their cash moves. Only the three
+  // override-merged inputs differ from the P&L Projection's.
+  const cashMonth = shared.cashMonth || null;
+  const inputs = cashMonth ? { ...shared.inputs, ...cashMonth.inputs } : shared.inputs;
 
   // Without any opening anchor the whole table would start from 0 — report instead of showing it.
   if (!inputs.yearStartBalance && !inputs.book) {
@@ -237,6 +246,11 @@ async function computeCashProjection(opts) {
     degraded: failedFeeds.length > 0,
     failedFeeds,
     warnings,
+    // Which month the budget sheet's adjustments sit in, and those whose cash month differs.
+    adjustments: {
+      month: cashMonth ? 'cash' : 'pnl',
+      moved: ((cashMonth && cashMonth.moves) || []).map((m) => ({ account: m.account, from: m.from, to: m.to, eur: cents(m.eur) })),
+    },
     variants,
     targetsBase,
   };

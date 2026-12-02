@@ -224,7 +224,8 @@ export default function NewBankDashboard() {
 
             <p className="max-w-5xl text-xs leading-relaxed text-slate-500">
               Same engine and inputs as the Bank Dashboard and the nightly net-cash figure: revenue from the pipeline
-              methodology, salary from the last closed payroll month. Actual months come from NetSuite bank activity, and
+              methodology, salary from the last closed payroll month. One difference: a budget-sheet adjustment with a
+              cash-flow offset sits in the month its cash moves, not in its P&amp;L month. Actual months come from NetSuite bank activity, and
               the current month opens at the NetSuite bank balance. {y1} rolls forward from the December {y0} closing:
               salary at the Oct–Dec {y0} run-rate, vendors mirrored month by month and collections at the Oct–Dec average.
               No new pipeline, churn or FX revaluation is projected for {y1}. Dividends paid are shown on their own line,

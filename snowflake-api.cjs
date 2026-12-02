@@ -579,11 +579,16 @@ function createSnowflakeClient(env) {
   }
 
   // ── Budget overrides from FCT_EXPENSE (source = future_cost_override / future_cost_increment) ──
+  // The budget sheet's manual adjustments. `month` is the P&L month (CAL_MONTH_START_DATE), which every
+  // page uses except the New Bank Dashboard's cash projection: it places an adjustment in `cashMonth`,
+  // the month the cash moves (CASH_MONTH_START_DATE, December 2026: the P&L month shifted by the sheet's
+  // cash-flow offset, the same month when there is none).
   async function fetchBudgetOverrides() {
     console.log('[Snowflake] Fetching budget overrides from FCT_EXPENSE...');
     const rows = await query(`
       SELECT e.GL_ACCOUNT_ID, g.GL_ACCOUNT_NUMBER, g.PARENT_GL_ACCOUNT_NAME AS CATEGORY,
              e.DEPARTMENT_ID, e.CAL_MONTH_START_DATE::VARCHAR AS MONTH_STR,
+             COALESCE(e.CASH_MONTH_START_DATE, e.CAL_MONTH_START_DATE)::VARCHAR AS CASH_MONTH_STR,
              ROUND(e.AMOUNT_EUR) AS AMOUNT_EUR,
              e.SOURCE, e.MEMO
       FROM ${T_FCT_EXPENSE} e
@@ -597,6 +602,7 @@ function createSnowflakeClient(env) {
       glAccountId: r.GL_ACCOUNT_ID,
       category: r.CATEGORY,
       month: (r.MONTH_STR || '').substring(0, 7),
+      cashMonth: (r.CASH_MONTH_STR || r.MONTH_STR || '').substring(0, 7),
       department: r.DEPARTMENT_ID,
       amountEUR: r.AMOUNT_EUR || 0,
       mode: r.SOURCE === 'future_cost_override' ? 'Override' : 'Increment',

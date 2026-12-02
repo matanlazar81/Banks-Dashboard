@@ -71,6 +71,8 @@ export interface ProjectionPayload {
   variants: Record<VariantKey, Variant>;
   /** The Plan's projection year for the targets view (src/forecast/targets.mjs); absent in older caches. */
   targetsBase?: TargetsBase | null;
+  /** Which month the budget sheet's adjustments sit in ('cash' here), and those whose cash month differs. */
+  adjustments?: { month: 'cash' | 'pnl'; moved: { account: string; from: string; to: string; eur: number }[] };
   cache?: { ageSec: number; stale: boolean; staleReason: string | null; refreshing: boolean; lastError: string | null };
 }
 

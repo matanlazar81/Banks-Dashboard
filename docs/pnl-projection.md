@@ -37,7 +37,8 @@ browser ──GET /api/pnl-projection──► server/pnl-projection.cjs
   The 1st-of-month reversal of the FX revaluation, for example, would otherwise show as a loss.
 - **Forecast months** run the cash projection's engine on the same inputs and plan. The current month
   is treated as a forecast month, and there is no collection rate, because revenue is recognised, not
-  collected.
+  collected. One difference: each budget-sheet adjustment stays in its P&L month here, while the New Bank
+  Dashboard puts it in the month its cash moves (see "Cash month" in `new-bank-dashboard.md`).
 - **Variants, caching, refresh, polling** work exactly as on the New Bank Dashboard
   (`createProjectionHandler` in `server/cash-projection.cjs`).
 
