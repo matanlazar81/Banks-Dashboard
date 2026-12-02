@@ -66,7 +66,11 @@ export interface PnlPayload {
   years: [number, number];
   plan: { name: string; loaded: boolean; source: 'postgres' | 'file' | 'none' };
   /** Actual months come from NetSuite, by transaction date or posting period, through `through`. */
-  actuals: { source: 'netsuite'; basis: 'trandate' | 'period'; through: string | null };
+  actuals: {
+    source: 'netsuite'; basis: 'trandate' | 'period'; through: string | null;
+    /** The previous month, projected while NetSuite has not booked its payroll; null otherwise (absent in older caches). */
+    heldBack?: string | null;
+  };
   degraded: boolean;
   failedFeeds: string[];
   warnings: string[];

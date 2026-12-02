@@ -656,11 +656,45 @@ async function testCashMonthIgnored() {
     'P&L Projection: the cash projection\'s cash-month copy changes nothing here');
 }
 
+// The previous month before NetSuite has its payroll (the first days of a month): projected, not actual.
+async function testHeldBackMonth() {
+  console.log('\n--- the previous month before its payroll is booked ---');
+  const partial = syntheticActuals();
+  const sep = partial.byMonth[mk(Y, 9)];
+  sep['760001'] = { ...sep['760001'], eur: -25_000, ils: -92_500 }; // only an early adjustment so far
+  delete sep['760017'];
+  delete sep['760023'];
+  const held = await runPnl({ ns: fakeNs({ actuals: partial }) });
+  const plain = await runPnl();
+  const { payload } = held;
+  for (const variant of ['plan', 'base']) {
+    const statuses = payload.variants[variant].years[0].rows.map((r) => r.status).join(',');
+    check(statuses === `${'actual,'.repeat(8)}forecast,current,forecast,forecast`,
+      `${variant}: September without its payroll is a forecast month; January–August actual`, statuses);
+  }
+  check(payload.actuals.through === mk(Y, 8) && payload.actuals.heldBack === mk(Y, 9) && payload.warnings.some((w) => /^Sept? 2026 is shown as a forecast/.test(w)),
+    'actuals through August; September held back, with a note');
+  const sepRow = payload.variants.base.years[0].rows[8];
+  check(sepRow.eur.payroll > 1_500_000, 'September payroll is projected, not the 25K booked so far', String(sepRow.eur.payroll));
+  check(plain.payload.actuals.heldBack === null && plain.payload.actuals.through === mk(Y, 9),
+    'a previous month with its payroll booked stays actual');
+  check(near(payload.variants.base.years[1].rows[8].eur.opex, sepRow.eur.opex, 1),
+    'the next year\'s September mirrors the projected September, not the partial one');
+  const entry = cp.makeEntry(payload, NOW.getTime(), held.details, pnl.SCHEMA_VERSION);
+  const sfx = { expense: async () => [], budget: async (year) => syntheticBudgetByAccount(year) };
+  for (const line of ['payroll', 'opex']) {
+    const out = await quiet(() => bd.buildBreakdown({ entry, line, period: mk(Y, 9), variant: 'base', ccy: 'eur', sfx }));
+    check(out && out.ok && near(out.cell, sepRow.eur[line], 0.02) && near(out.sections[0].total, out.cell, 0.02),
+      `breakdown: the held-back September's ${line} adds up to its cell`, out && out.ok ? `${out.sections[0].total} vs ${out.cell}` : 'no breakdown');
+  }
+}
+
 async function main() {
   console.log('=== pnl-projection checks (synthetic data) ===');
   testMapping();
   const computed = await testPayload();
   await testCashMonthIgnored();
+  await testHeldBackMonth();
   await testDegraded();
   const { cacheFile } = await testHandler(computed);
   await testBreakdowns(computed, cacheFile);

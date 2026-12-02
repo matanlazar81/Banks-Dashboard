@@ -33,6 +33,14 @@ browser ──GET /api/pnl-projection──► server/pnl-projection.cjs
 
 - **Actual months** (every month before the current one) are NetSuite's P&L, account by account,
   mapped to lines by `server/pnl-lines.cjs`.
+- **The previous month waits for its payroll** (`closedMonthsOf`, since December 2026). In the first
+  days of a month NetSuite has not booked the previous month's payroll yet (on 2 December 2026,
+  November showed −25K of payroll against 2.0–2.4M a month), and as an actual month its near-empty P&L
+  also pulled down the next year's payroll run-rate and its mirrored costs. So the previous month counts
+  as actual only once its payroll is at least half the largest of the 12 months before it (the rule of
+  the salary basis); until then it is projected like the current month, `payload.actuals.heldBack` names
+  it, a note says so, and the actuals run through the month before. Only the previous month is ever held
+  back.
 - **The current month** is projected as a whole month: its partial postings are not a month's P&L.
   The 1st-of-month reversal of the FX revaluation, for example, would otherwise show as a loss.
 - **Forecast months** run the cash projection's engine on the same inputs and plan. The current month

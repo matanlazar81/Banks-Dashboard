@@ -242,7 +242,8 @@ export default function PnlProjection() {
             )}
 
             <p className="max-w-5xl text-xs leading-relaxed text-slate-500">
-              The New Bank Dashboard's projection on an accrual basis. Actual months are NetSuite's P&amp;L line by line:
+              The New Bank Dashboard's projection on an accrual basis. Actual months are NetSuite's P&amp;L line by line
+              (the previous month only once NetSuite has its payroll; until then it is projected):
               operating profit equals the EBITDA P&amp;L, net profit is the sum of every P&amp;L account, and Salaries CAPEX
               (950000) lowers payroll costs. Forecast months use the same engine, inputs and plan as the cash projection,
               without a collection rate: customer revenue from Snowflake's monthly revenue, pipeline and churn, payroll from
