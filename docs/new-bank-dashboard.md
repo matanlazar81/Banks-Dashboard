@@ -228,6 +228,7 @@ A morning cron right after the nightly job means nobody waits:
 ```bash
 node scripts/test-cash-projection.cjs                 # synthetic: roll-forward rules, table arithmetic, cache behaviour, UI model
 node scripts/test-projection-targets.cjs              # synthetic: 2027 target formulas, both pages, the saved-targets store
+node scripts/test-finance-hub-scope.cjs               # source: every Snowflake account/department join and headcount read keeps the company
 node scripts/cash-projection.cjs --dry-run            # real data: both years, Plan and Base
 node scripts/net-cash-forecast-compute.cjs --dry-run  # its December closing must equal the Plan's + FY Dividend paid
 node scripts/cash-projection.cjs --compare=data/parity/rows-2026.json            # vs old dashboard (?fccapture=1)

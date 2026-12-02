@@ -1133,7 +1133,7 @@ function registerApiRoutes(app     ) {
           // Apply payroll overrides only — new format has month + category per row
           let payrollAccounts = new Set        ();
           try {
-            const payrollRows = await sf.query(`SELECT DISTINCT GL_ACCOUNT_NUMBER FROM DL_PRODUCTION.CONSUMER_HUB__FINANCE.DIM_GL_ACCOUNT__FINANCE WHERE IS_PAYROLL = TRUE`);
+            const payrollRows = await sf.query(`SELECT DISTINCT GL_ACCOUNT_NUMBER FROM DL_PRODUCTION.CONSUMER_HUB__FINANCE.DIM_GL_ACCOUNT__FINANCE WHERE IS_PAYROLL = TRUE AND SUBSIDIARY_ID = 3`);
             payrollAccounts = new Set(payrollRows.map((r     ) => r.GL_ACCOUNT_NUMBER));
           } catch (_) {}
           const appliedOverrides        = [];
@@ -1551,7 +1551,7 @@ function registerApiRoutes(app     ) {
               const overrides = await sf.fetchBudgetOverrides().catch(() => []);
               let payrollAccounts = new Set        ();
               try {
-                const payrollRows = await sf.query(`SELECT DISTINCT GL_ACCOUNT_NUMBER FROM DL_PRODUCTION.CONSUMER_HUB__FINANCE.DIM_GL_ACCOUNT__FINANCE WHERE IS_PAYROLL = TRUE`);
+                const payrollRows = await sf.query(`SELECT DISTINCT GL_ACCOUNT_NUMBER FROM DL_PRODUCTION.CONSUMER_HUB__FINANCE.DIM_GL_ACCOUNT__FINANCE WHERE IS_PAYROLL = TRUE AND SUBSIDIARY_ID = 3`);
                 payrollAccounts = new Set(payrollRows.map((r     ) => r.GL_ACCOUNT_NUMBER));
               } catch (_) {}
               for (const ov of overrides) {
